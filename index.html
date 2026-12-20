@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>専属AI学芸員プロンプター</title>
+  <meta name="description" content="シカゴ美術館の名画コレクションを、手持ちのAI（Gemini / ChatGPT / Claude）に解説させる体験型アートカタログ。">
+  <meta name="theme-color" content="#f8f7f4">
+  
+  <!-- セキュリティ対策（CSP：AIC APIとIIIF画像サーバーのみ許可） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.artic.edu https://api.artic.edu; connect-src 'self' https://api.artic.edu; base-uri 'self'; form-action 'none';">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <!-- ヘッダー -->
+  <header class="app-header">
+    <div class="header-inner">
+      <h1 class="app-title">🎨 専属AI学芸員プロンプター</h1>
+      <div class="header-actions">
+        <span id="offlineBadge" class="badge badge-warning hidden">オフライン（保存済みのみ）</span>
+        <button type="button" id="btnFavoritesView" class="btn btn-outline btn-sm">
+          ★ 保存済み (<span id="favCount">0</span>)
+        </button>
+        <button type="button" id="btnReload" class="btn btn-primary btn-sm">
+          🔄 20件再抽選
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ステータス・通知バー -->
+  <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+  <!-- メインコンテナ（PC：2ペイン / スマホ：スワイプカード） -->
+  <main class="main-container">
+    
+    <!-- 左ペイン：20件グリッド一覧 -->
+    <section id="gallerySection" class="gallery-section" aria-label="作品一覧">
+      <div class="section-header">
+        <h2 id="galleryHeading" class="section-title">ランダム名画 20選</h2>
+        <span id="cooldownText" class="cooldown-text"></span>
+      </div>
+      <div id="artworkGrid" class="artwork-grid"></div>
+    </section>
+
+    <!-- 右ペイン（スマホではメインカード）：選択中の作品詳細＆AI呼び出し -->
+    <section id="detailSection" class="detail-section" aria-label="作品詳細とAI学芸員">
+      
+      <!-- スマホ用スワイプナビゲーションバー -->
+      <div class="mobile-nav-bar">
+        <button type="button" id="btnPrevCard" class="btn btn-outline btn-sm" aria-label="前の作品">◀ 前へ</button>
+        <span id="cardCounter" class="card-counter">1 / 20</span>
+        <button type="button" id="btnNextCard" class="btn btn-outline btn-sm" aria-label="次の作品">次へ ▶</button>
+      </div>
+
+      <!-- 作品ビジュアルエリア（スワイプ検知対象） -->
+      <div id="swipeArea" class="artwork-stage">
+        <div class="image-wrapper">
+          <img id="detailImage" src="" alt="選択中の美術作品" class="detail-image" decoding="async">
+          <div id="imagePlaceholder" class="image-placeholder hidden">
+            <p>画像を読み込めませんでした</p>
+            <a id="placeholderOfficialLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">公式ページで画像を見る ↗</a>
+          </div>
+        </div>
+        <button type="button" id="btnToggleFav" class="btn-fav" aria-label="お気に入りに保存">☆ 保存</button>
+      </div>
+
+      <!-- 鑑賞前の一言予告 -->
+      <div id="previewHintBox" class="preview-hint-box">
+        <span class="hint-label">👀 見る前のヒント：</span>
+        <span id="previewHintText">作品を読み込み中...</span>
+      </div>
+
+      <!-- 公式メタデータキャプション -->
+      <div class="metadata-card">
+        <h2 id="detailTitle" class="artwork-title">読み込み中...</h2>
+        <p id="detailArtist" class="artwork-artist"></p>
+        <dl class="meta-list">
+          <div class="meta-row"><dt>制作年</dt><dd id="detailDate">-</dd></div>
+          <div class="meta-row"><dt>技法・素材</dt><dd id="detailMedium">-</dd></div>
+          <div class="meta-row"><dt>サイズ</dt><dd id="detailDimensions">-</dd></div>
+          <div class="meta-row"><dt>クレジット</dt><dd id="detailCredit">-</dd></div>
+          <div class="meta-row"><dt>作品ID</dt><dd><span id="detailId">-</span>（<a id="detailOfficialLink" href="#" target="_blank" rel="noopener noreferrer">AIC公式ページ ↗</a>）</dd></div>
+        </dl>
+      </div>
+
+      <!-- AI学芸員コントロールパネル -->
+      <div class="curator-panel">
+        <div class="panel-top-row">
+          <h3 class="panel-title">🎓 AI学芸員に解説させる</h3>
+          <div id="pcAiSelector" class="ai-selector">
+            <label for="selectAiTarget" class="sr-only">連携先AI</label>
+            <select id="selectAiTarget" class="select-input">
+              <option value="gemini">Gemini を開く</option>
+              <option value="chatgpt">ChatGPT を開く</option>
+              <option value="claude">Claude を開く</option>
+              <option value="copy_only">コピーのみ（開かない）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- シリーズ解説モード＆チャット肥大化防止カウンター -->
+        <div class="series-mode-bar">
+          <label class="checkbox-label">
+            <input type="checkbox" id="chkSeriesMode">
+            <span>シリーズ解説モード（同じ学芸員トーンで比較・深掘り）</span>
+          </label>
+          <span id="threadCountBadge" class="thread-badge hidden">連続送信: 0件</span>
+        </div>
+
+        <!-- 3つのモード切替タブ -->
+        <div class="mode-tabs" role="tablist">
+          <button type="button" class="mode-tab active" data-mode="enjoy" role="tab" aria-selected="true">まず楽しむ</button>
+          <button type="button" class="mode-tab" data-mode="create" role="tab" aria-selected="false">描く人向け</button>
+          <button type="button" class="mode-tab" data-mode="deep" role="tab" aria-selected="false">深掘りする</button>
+        </div>
+
+        <!-- 選択中モードの説明・根拠レベル目安 -->
+        <div id="modeMetaInfo" class="mode-meta-info">
+          <span class="level-badge">難易度：初心者向け</span>
+          <span class="level-badge">目安：600〜800文字</span>
+          <span class="level-badge">事実と推測を分離</span>
+        </div>
+
+        <!-- 学芸員呼び出しアクションボタン群 -->
+        <div id="promptButtonsGrid" class="prompt-buttons-grid"></div>
+
+        <!-- iOS/スマホ共有失敗時のフォールバックコピー導線 -->
+        <div id="shareFallbackBox" class="share-fallback-box hidden">
+          <p class="fallback-msg">共有がキャンセルされたか、非対応の環境です。下のボタンからコピーしてAIに貼り付けてください。</p>
+          <button type="button" id="btnFallbackCopy" class="btn btn-primary btn-block">📋 プロンプトをコピーする</button>
+        </div>
+
+        <!-- プロンプトプレビュー＆微調整アコーディオン -->
+        <details class="prompt-accordion">
+          <summary>📝 送信されるプロンプトを確認・追記する</summary>
+          <div class="accordion-body">
+            <label for="userCustomNote" class="input-label">追加で聞きたいこと（任意・別区画でAIに渡されます）</label>
+            <input type="text" id="userCustomNote" class="text-input" maxlength="200" placeholder="例：当時の服装の流行についても教えて">
+            <label for="promptPreviewArea" class="input-label">生成される指示文プレビュー（読み取り専用）</label>
+            <textarea id="promptPreviewArea" class="textarea-input" rows="8" readonly></textarea>
+          </div>
+        </details>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <!-- フッター（CC0・ライセンス・免責事項の厳格表記） -->
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <p><strong>データ出典：</strong><a href="https://api.artic.edu/docs/" target="_blank" rel="noopener noreferrer">Art Institute of Chicago API</a>（パブリックドメイン作品データ）</p>
+      <p>※作品画像および基本メタデータは原則CC0（パブリックドメイン）ですが、解説文（description）等はCC BY等の個別ライセンスが適用される場合があります。各作品の権利表記（クレジット）および公式ページをご確認ください。</p>
+      <p>※本アプリは個人の美術鑑賞を支援する非公式ファンメイドツールであり、シカゴ美術館および各AIサービス提供元とは一切関係ありません。</p>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
